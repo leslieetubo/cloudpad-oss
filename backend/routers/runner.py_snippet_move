@@ -1,0 +1,33 @@
+
+class MoveItemRequest(BaseModel):
+    old_path: str
+    new_path: str
+
+@router.post("/files/{container_id}/move")
+async def move_item(container_id: str, request: MoveItemRequest):
+    current_client = get_docker_client()
+    if not current_client:
+        raise HTTPException(status_code=500, detail="Docker client not available")
+    
+    try:
+        container = current_client.containers.get(container_id)
+        
+        # Resolve paths
+        old = request.old_path
+        if not old.startswith("/"): old = f"/workspace/{old}"
+        
+        new = request.new_path
+        if not new.startswith("/"): new = f"/workspace/{new}"
+            
+        # Execute mv
+        loop = asyncio.get_running_loop()
+        exit_code, output = await loop.run_in_executor(None, lambda: container.exec_run(f"mv '{old}' '{new}'"))
+        
+        if exit_code != 0:
+            raise HTTPException(status_code=500, detail=f"Failed to move item: {output.decode()}")
+            
+        return {"status": "success"}
+    except docker.errors.NotFound:
+        raise HTTPException(status_code=404, detail="Container not found")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
